@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Data Gatherer - Open Source Finder</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f6f8fa;
+        }
+        .container {
+            background: white;
+            border-radius: 8px;
+            padding: 30px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #24292e;
+            border-bottom: 2px solid #e1e4e8;
+            padding-bottom: 10px;
+        }
+        .status {
+            background: #f1f8ff;
+            border: 1px solid #c8e1ff;
+            border-radius: 6px;
+            padding: 15px;
+            margin: 20px 0;
+        }
+        .controls {
+            display: flex;
+            gap: 10px;
+            margin: 20px 0;
+            flex-wrap: wrap;
+        }
+        button {
+            background: #2ea44f;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        button:hover {
+            background: #2c974b;
+        }
+        button:disabled {
+            background: #6a737d;
+            cursor: not-allowed;
+        }
+        .log {
+            background: #f6f8fa;
+            border: 1px solid #e1e4e8;
+            border-radius: 6px;
+            padding: 15px;
+            max-height: 400px;
+            overflow-y: auto;
+            font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
+            font-size: 12px;
+            white-space: pre-wrap;
+        }
+        .info {
+            background: #f0f6ff;
+            border: 1px solid #79c0ff;
+            border-radius: 6px;
+            padding: 15px;
+            margin: 20px 0;
+        }
+        .warning {
+            background: #fff8c5;
+            border: 1px solid #f9c513;
+            border-radius: 6px;
+            padding: 15px;
+            margin: 20px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Data Gatherer for Open Source Finder</h1>
+        
+        <div class="info">
+            <h3>What this does:</h3>
+            <p>This tool addresses GitHub API rate limiting by running multiple times with intervals to gather project data. It runs 3 times with 30-minute intervals, distributing the workload to avoid hitting rate limits.</p>
+        </div>
+        
+        <div class="warning">
+            <h3>⚠️ Important:</h3>
+            <p>This tool makes many API calls to GitHub. Use it responsibly and only when you need to refresh your project data. The gathered data will be automatically used by the main Open Source Finder website.</p>
+        </div>
+        
+        <div class="controls">
+            <button id="startBtn" onclick="startGathering()">🚀 Start Data Gathering</button>
+            <button id="stopBtn" onclick="stopGathering()" disabled>⏹️ Stop Gathering</button>
+            <button onclick="clearLogs()">🗑️ Clear Logs</button>
+            <button onclick="checkStatus()">📊 Check Status</button>
+        </div>
+        
+        <div class="status" id="status">
+            <h3>Status: Ready</h3>
+            <p>Click "Start Data Gathering" to begin collecting project data from GitHub.</p>
+        </div>
+        
+        <div class="log" id="log">Logs will appear here...</div>
+    </div>
+
+    <script src="data-gatherer.js"></script>
+    <script>
+        let gatherer = null;
+        let isRunning = false;
+
+        function log(message) {
+            const logElement = document.getElementById('log');
+            const timestamp = new Date().toLocaleTimeString();
+            logElement.textContent += `[${timestamp}] ${message}\n`;
+            logElement.scrollTop = logElement.scrollHeight;
+        }
+
+        function updateStatus(message, isRunning = false) {
+            const statusElement = document.getElementById('status');
+            const startBtn = document.getElementById('startBtn');
+            const stopBtn = document.getElementById('stopBtn');
+            
+            statusElement.innerHTML = `<h3>Status: ${isRunning ? 'Running' : 'Ready'}</h3><p>${message}</p>`;
+            startBtn.disabled = isRunning;
+            stopBtn.disabled = !isRunning;
+        }
+
+        function startGathering() {
+            if (isRunning) return;
+            
+            log('🚀 Starting data gathering process...');
+            updateStatus('Data gathering is now running. This will take several hours with 30-minute intervals between runs.', true);
+            isRunning = true;
+            
+            // Create new gatherer instance
+            gatherer = new DataGatherer();
+            
+            // Override console.log to capture output
+            const originalLog = console.log;
+            console.log = function(...args) {
+                originalLog.apply(console, args);
+                log(args.join(' '));
+            };
+            
+            // Start the process
+            gatherer.run();
+        }
+
+        function stopGathering() {
+            if (!isRunning) return;
+            
+            log('⏹️ Stopping data gathering process...');
+            updateStatus('Data gathering stopped. You can start again when ready.', false);
+            isRunning = false;
+            
+            // Restore console.log
+            console.log = console.log;
+            
+            // Clear any scheduled runs
+            if (gatherer) {
+                gatherer = null;
+            }
+        }
+
+        function clearLogs() {
+            document.getElementById('log').textContent = 'Logs cleared...\n';
+        }
+
+        function checkStatus() {
+            const cachedData = localStorage.getItem('openSourceFinderProjects');
+            if (cachedData) {
+                try {
+                    const data = JSON.parse(cachedData);
+                    log(`📊 Cached data found:`);
+                    log(`   Date: ${data.date}`);
+                    log(`   Projects: ${data.totalProjects}`);
+                    log(`   Timestamp: ${data.timestamp}`);
+                } catch (e) {
+                    log('❌ Error reading cached data');
+                }
+            } else {
+                log('📊 No cached data found');
+            }
+            
+            // Check individual runs
+            for (let i = 1; i <= 3; i++) {
+                const runKey = `dataGatherer_run_${i}`;
+                const runData = localStorage.getItem(runKey);
+                if (runData) {
+                    try {
+                        const data = JSON.parse(runData);
+                        log(`   Run ${i}: ${data.projectCount} projects at ${data.timestamp}`);
+                    } catch (e) {
+                        log(`   Run ${i}: Error reading data`);
+                    }
+                } else {
+                    log(`   Run ${i}: No data`);
+                }
+            }
+        }
+
+        // Auto-check status on load
+        window.addEventListener('load', () => {
+            log('📋 Data Gatherer interface loaded');
+            log('💡 Click "Start Data Gathering" to begin');
+        });
+    </script>
+</body>
+</html>
+
